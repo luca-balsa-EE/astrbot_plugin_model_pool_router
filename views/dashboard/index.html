@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型池路由管理</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>模型池分组自动路由</h1>
+        <p class="subtitle">可视化管理模型分组、组内主备顺序、附加提示词与熔断健康状态</p>
+      </div>
+      <div class="topbar-actions">
+        <span id="statusBadge" class="badge badge-neutral">加载中...</span>
+        <button id="btnRefresh" class="btn btn-secondary" type="button">刷新状态</button>
+        <button id="btnNewGroup" class="btn btn-primary" type="button">+ 新建模型分组</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">模型分组</div>
+        <div id="kpiGroups" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">已加载对话模型</div>
+        <div id="kpiProviders" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">组内自动转移</div>
+        <div id="kpiIntraFailovers" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">跨组兜底转移</div>
+        <div id="kpiCrossFailovers" class="kpi-value">0</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="groups" type="button">模型分组</button>
+      <button class="tab" data-tab="health" type="button">健康与会话</button>
+      <button class="tab" data-tab="settings" type="button">全局设置</button>
+    </nav>
+
+    <!-- Tab 1: Model Groups -->
+    <main id="tab-groups" class="tab-panel active">
+      <div id="groupsEmpty" class="empty-state hidden">
+        <p>还没有配置任何模型分组。</p>
+        <button id="btnNewGroupEmpty" class="btn btn-primary" type="button">立即创建第一个分组</button>
+      </div>
+      <div id="groupsGrid" class="groups-grid"></div>
+    </main>
+
+    <!-- Tab 2: Health & Sessions -->
+    <main id="tab-health" class="tab-panel">
+      <div class="panel-card">
+        <div class="panel-header">
+          <h2>模型健康度与熔断冷却</h2>
+          <button id="btnRecoverAll" class="btn btn-secondary btn-sm" type="button">全部解除冷却</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Provider ID</th>
+                <th>底层模型</th>
+                <th>状态</th>
+                <th>成功 / 失败</th>
+                <th>最近错误</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="healthTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header">
+          <h2>会话分组绑定</h2>
+          <span class="hint-text">可直接修改或解绑各会话（UMO）当前使用的模型分组</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>会话标识 (UMO)</th>
+                <th>当前绑定分组</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="sessionsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- Tab 3: Global Settings -->
+    <main id="tab-settings" class="tab-panel">
+      <form id="settingsForm" class="panel-card form-grid">
+        <div class="panel-header full-span">
+          <h2>全局路由与故障转移设置</h2>
+          <button class="btn btn-primary" type="submit">保存全局设置</button>
+        </div>
+
+        <label class="field checkbox-field">
+          <input id="cfgEnabled" type="checkbox" />
+          <span>启用模型池分组自动路由</span>
+        </label>
+
+        <label class="field checkbox-field">
+          <input id="cfgAllowUserSwitch" type="checkbox" />
+          <span>允许普通用户使用指令切换模型分组</span>
+        </label>
+
+        <label class="field checkbox-field">
+          <input id="cfgNotifyFallback" type="checkbox" />
+          <span>触发故障转移时向会话发送提示</span>
+        </label>
+
+        <div class="field">
+          <label for="cfgDefaultGroup">默认模型分组</label>
+          <select id="cfgDefaultGroup"></select>
+          <small>未手动选择分组的会话默认使用该分组；选择“不接管”则沿用 AstrBot 原生配置。</small>
+        </div>
+
+        <div class="field">
+          <label for="cfgRoutingStrategy">组内选模策略</label>
+          <select id="cfgRoutingStrategy">
+            <option value="priority">优先级顺序（主模型优先，故障按序转移）</option>
+            <option value="round_robin">组内轮询（健康模型间负载均衡）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="cfgTimeout">默认单模型超时（秒）</label>
+          <input id="cfgTimeout" type="number" min="5" max="300" step="1" />
+        </div>
+
+        <div class="field">
+          <label for="cfgCooldown">故障熔断冷却时间（秒）</label>
+          <input id="cfgCooldown" type="number" min="0" max="1800" step="10" />
+        </div>
+
+        <div class="field full-span">
+          <label>全局跨组兜底模型顺序（仅当分组内全部模型失败且开启跨组兜底时触发）</label>
+          <div class="picker-row">
+            <select id="globalFallbackSelect"></select>
+            <button id="btnAddGlobalFallback" class="btn btn-secondary btn-sm" type="button">添加</button>
+          </div>
+          <div id="globalFallbackList" class="ordered-list"></div>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Group Editor Modal -->
+  <div id="groupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle">编辑模型分组</h2>
+        <button id="btnCloseModal" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <form id="groupForm" class="modal-body form-grid">
+        <input id="grpOriginalName" type="hidden" />
+
+        <div class="field">
+          <label for="grpName">分组标识 *（英文/简短名）</label>
+          <input id="grpName" type="text" placeholder="例如 deepseek、gemini" required />
+        </div>
+
+        <div class="field">
+          <label for="grpDisplayName">展示名称</label>
+          <input id="grpDisplayName" type="text" placeholder="例如 DeepSeek 组" />
+        </div>
+
+        <div class="field full-span">
+          <label for="grpDesc">分组简介</label>
+          <input id="grpDesc" type="text" placeholder="简短描述该分组适用场景，方便用户选择" />
+        </div>
+
+        <div class="field full-span">
+          <label>组内模型池（按顺序：第 1 个为主模型，其余依次为组内回退顺序）</label>
+          <div class="picker-row">
+            <select id="grpProviderSelect"></select>
+            <button id="btnAddGroupProvider" class="btn btn-secondary btn-sm" type="button">加入分组</button>
+            <input id="grpManualProvider" type="text" placeholder="或手动输入 Provider ID" />
+            <button id="btnAddManualProvider" class="btn btn-secondary btn-sm" type="button">手动添加</button>
+          </div>
+          <div id="grpProviderList" class="ordered-list"></div>
+        </div>
+
+        <div class="field full-span">
+          <label for="grpExtraPrompt">分组附加提示词（不修改原生 Persona，留空则不植入）</label>
+          <textarea id="grpExtraPrompt" rows="4" placeholder="例如：使用本模型组时，请尽量简洁作答并优先给出结论..."></textarea>
+        </div>
+
+        <div class="field">
+          <label for="grpPromptMode">附加提示词植入方式</label>
+          <select id="grpPromptMode">
+            <option value="system_append">追加到系统提示词末尾（推荐，利于缓存）</option>
+            <option value="temp_user_part">临时用户上下文块（不改动 system_prompt）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="grpTimeout">分组专属超时（秒，0 表示沿用全局）</label>
+          <input id="grpTimeout" type="number" min="0" max="300" step="1" value="0" />
+        </div>
+
+        <label class="field checkbox-field">
+          <input id="grpAllowCross" type="checkbox" checked />
+          <span>组内全部失败时允许跨组兜底</span>
+        </label>
+
+        <label class="field checkbox-field">
+          <input id="grpEnabled" type="checkbox" checked />
+          <span>启用该分组</span>
+        </label>
+
+        <div class="modal-footer full-span">
+          <button id="btnCancelModal" class="btn btn-secondary" type="button">取消</button>
+          <button class="btn btn-primary" type="submit">保存分组</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

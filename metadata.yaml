@@ -1,0 +1,12 @@
+name: astrbot_plugin_model_pool_router
+display_name: 模型池分组自动路由
+author: custom
+version: "1.2.0"
+desc: 支持管理员在 WebUI 图形界面配置模型分组（如 DeepSeek 组、Gemini 组）及分组专属附加提示词，用户按分组切换模型；当组内主模型超时或报错时，优先在当前分组内自动故障转移并支持健康熔断冷却。
+short_desc: WebUI 图形化模型分组路由、组内故障转移与附加提示词
+repo: https://github.com/your-name/astrbot_plugin_model_pool_router
+views:
+  - name: dashboard
+    target: plugin_page
+    title: 模型池路由管理
+    description: 图形化管理模型分组、主备顺序、附加提示词、健康熔断状态与会话绑定

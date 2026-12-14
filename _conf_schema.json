@@ -1,0 +1,171 @@
+{
+  "enabled": {
+    "description": "启用模型池分组自动路由",
+    "type": "bool",
+    "default": true,
+    "hint": "关闭后将恢复 AstrBot 原生的单一模型与全局回退流程。"
+  },
+  "default_group": {
+    "description": "默认模型分组名称",
+    "type": "string",
+    "default": "",
+    "hint": "当会话未手动选择分组时默认使用的分组名（需与下方模型分组中的 group_name 一致）；留空则不对未选择分组的会话进行接管。"
+  },
+  "allow_user_switch": {
+    "description": "允许普通用户切换模型分组",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后，所有用户可使用 /pool use <分组名> 切换当前会话的模型分组；关闭后仅管理员可切换。"
+  },
+  "routing_strategy": {
+    "description": "组内选模策略",
+    "type": "string",
+    "default": "priority",
+    "options": [
+      "priority",
+      "round_robin"
+    ],
+    "labels": [
+      "优先级顺序（默认主模型优先，故障时按序回退）",
+      "组内轮询（健康模型间负载均衡，故障时仍按组内回退）"
+    ],
+    "hint": "决定每次对话在目标分组内如何选取首选模型。"
+  },
+  "default_timeout_seconds": {
+    "description": "默认单模型响应超时（秒）",
+    "type": "float",
+    "default": 45.0,
+    "slider": {
+      "min": 5,
+      "max": 300,
+      "step": 5
+    },
+    "hint": "单个模型超过该时间未返回响应（流式输出为首字超时）时，自动判定为超时并转移到组内下一个模型。"
+  },
+  "cooldown_seconds": {
+    "description": "故障模型熔断冷却时间（秒）",
+    "type": "int",
+    "default": 120,
+    "slider": {
+      "min": 0,
+      "max": 1800,
+      "step": 10
+    },
+    "hint": "模型报错或超时后，在冷却期内会被自动后置，优先使用同组内其他健康模型；设为 0 表示不启用冷却。"
+  },
+  "notify_on_fallback": {
+    "description": "触发故障转移时提示用户",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后，当组内或跨组自动切换备用模型成功时，向当前会话发送一条简短提示。"
+  },
+  "model_groups": {
+    "description": "模型分组配置",
+    "type": "template_list",
+    "default": [
+      {
+        "__template_key": "model_group",
+        "group_name": "deepseek",
+        "display_name": "DeepSeek 组",
+        "description": "DeepSeek 系列模型池，主模型超时或报错时优先在组内切换",
+        "provider_ids": [],
+        "extra_prompt": "",
+        "extra_prompt_mode": "system_append",
+        "timeout_seconds": 0,
+        "allow_cross_group_fallback": true,
+        "enabled": true
+      },
+      {
+        "__template_key": "model_group",
+        "group_name": "gemini",
+        "display_name": "Gemini 组",
+        "description": "Gemini 系列模型池，主模型超时或报错时优先在组内切换",
+        "provider_ids": [],
+        "extra_prompt": "",
+        "extra_prompt_mode": "system_append",
+        "timeout_seconds": 0,
+        "allow_cross_group_fallback": true,
+        "enabled": true
+      }
+    ],
+    "hint": "管理员在此配置各个模型分组。每个分组内按顺序填写已在 AstrBot 中配置好的对话模型 Provider ID（可使用 /pool providers 指令查看所有可用 ID）。",
+    "templates": {
+      "model_group": {
+        "name": "模型分组",
+        "display_item": "group_name",
+        "hide_hint_in_list": true,
+        "hint": "定义一个独立的模型分组及其组内主备顺序与附加提示词",
+        "items": {
+          "group_name": {
+            "description": "分组标识（英文/简短名称）",
+            "type": "string",
+            "default": "",
+            "hint": "用户切换分组时使用的名称，例如 deepseek、gemini、claude（不区分大小写）。"
+          },
+          "display_name": {
+            "description": "分组展示名称",
+            "type": "string",
+            "default": "",
+            "hint": "在列表中展示给用户的友好名称，留空则显示分组标识。"
+          },
+          "description": {
+            "description": "分组简介",
+            "type": "string",
+            "default": "",
+            "hint": "简要说明该分组适合的场景，方便用户选择。"
+          },
+          "provider_ids": {
+            "description": "组内模型 Provider ID 列表（按优先级排序）",
+            "type": "list",
+            "default": [],
+            "hint": "第 1 个为组内默认主模型，后续为组内回退顺序。可通过 /pool providers 查看准确 ID。"
+          },
+          "extra_prompt": {
+            "description": "分组附加提示词（可选）",
+            "type": "text",
+            "default": "",
+            "hint": "在不修改 AstrBot 原生 Persona 的前提下，仅在使用本模型分组时额外植入的提示词；留空则不植入。"
+          },
+          "extra_prompt_mode": {
+            "description": "附加提示词植入方式",
+            "type": "string",
+            "default": "system_append",
+            "options": [
+              "system_append",
+              "temp_user_part"
+            ],
+            "labels": [
+              "追加到系统提示词末尾（推荐，保留原有人设且利于 Prompt 缓存）",
+              "临时用户上下文块（仅本轮生效、不写入历史，完全不改动 system_prompt）"
+            ],
+            "hint": "两种方式均不会修改 AstrBot 原生 Persona 配置。若版本较旧不支持临时上下文块，将自动回退为追加到系统提示词末尾。"
+          },
+          "timeout_seconds": {
+            "description": "分组专属超时时间（秒）",
+            "type": "float",
+            "default": 0,
+            "hint": "填 0 表示沿用全局默认超时时间；大于 0 时覆盖全局设置。"
+          },
+          "allow_cross_group_fallback": {
+            "description": "组内全部失败时允许跨组兜底",
+            "type": "bool",
+            "default": true,
+            "hint": "开启后，仅当本分组所有模型均失败时，才尝试下方配置的全局兜底模型列表。"
+          },
+          "enabled": {
+            "description": "启用该分组",
+            "type": "bool",
+            "default": true,
+            "hint": "关闭后用户将无法切换到该分组。"
+          }
+        }
+      }
+    }
+  },
+  "global_fallback_providers": {
+    "description": "全局跨组兜底 Provider ID 列表",
+    "type": "list",
+    "default": [],
+    "hint": "仅当分组开启“允许跨组兜底”且组内所有模型都超时/报错时，才会按顺序尝试此处的模型。"
+  }
+}
